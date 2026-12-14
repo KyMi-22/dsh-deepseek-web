@@ -302,7 +302,7 @@ export async function apply(ctx, config = {}) {
     return Buffer.concat(chunks);
   };
 
-  // DSH 0.2.x projects every FileBlock into handle text before an adapter is
+  // DSH projects every FileBlock into handle text before an adapter is
   // invoked, so the adapter can no longer see the attachment reference in the
   // request messages. Recover the raw message from the live session (which
   // still carries the FileBlock) when a turn needs to upload a document.
@@ -793,7 +793,6 @@ export async function apply(ctx, config = {}) {
           const dshSessionId = mintSessionId();
           const created = await createSeededSession({
             ctx,
-            agentLoop: agentLoop(),
             sessionId: dshSessionId,
             cwd: sessionCwd,
             seed,
@@ -1140,30 +1139,12 @@ export async function apply(ctx, config = {}) {
       webServer.register({
         kind: 'prefix',
         path: API_PREFIX,
+        // DSH 0.2.2-rc.2 moved request-source checks and credential admission
+        // into the WebServer. `required` keeps this route owner-only; the
+        // WebServer rejects anonymous callers before this handler runs (401/403,
+        // or 503 when authentication is unavailable).
+        auth: 'required',
         handler: async (req, res) => {
-          // Fail closed. Without the connection trust fence this route answers
-          // any local process, and it exposes the credential tail and mutates the
-          // stored credential and the imported sessions. A composition that
-          // cannot admit the request must not be treated as admitting it.
-          let rejection;
-          try {
-            const connection = ctx.get('connection');
-            if (typeof connection?.requestRejection !== 'function') {
-              res.statusCode = 503;
-              res.end();
-              return;
-            }
-            rejection = connection.requestRejection(req);
-          } catch {
-            res.statusCode = 403;
-            res.end();
-            return;
-          }
-          if (typeof rejection === 'number') {
-            res.statusCode = rejection;
-            res.end();
-            return;
-          }
           const url = new URL(String(req.url ?? '/'), 'http://localhost');
           const route = url.pathname.slice(API_PREFIX.length) || '/';
           try {
@@ -1192,6 +1173,7 @@ export async function apply(ctx, config = {}) {
                 windowStart: resolveSyncWindowStart(syncWindow),
                 capabilities: {
                   workspace: workspaceRegistry() !== undefined,
+                  agents: typeof ctx.get('agents')?.create === 'function',
                   agentLoop: agentLoop() !== undefined,
                   webServer: true,
                 },

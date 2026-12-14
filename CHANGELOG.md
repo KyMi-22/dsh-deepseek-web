@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.2 — 2026-12-14
+
+DSH 0.3.0-rc.2 兼容性小更新。
+
+- **运行要求**：`engines.dsh` 从 `>=0.2.0-rc.1 <0.3.0-0` 改为 `^0.3.0-rc.2`；可选 peer 更新为 Cordis `^4.2.0`、React `^19.3.1`（Web 客户端运行 React 19）。
+- **导入建会话**：DSH 0.2.3-alpha.4 收起了 `agentLoop.createAgent` 等工厂入口，统一走 `ctx.agents`。`createSeededSession` 改用 `ctx.get('agents').create({ sessionId, meta: { cwd }, seed, agentOptions })`，仍先 `sessions.flush(live)` 再 `handle.dispose()`。
+- **设置页路由**：DSH 0.2.2-rc.2 移除了 `connection.requestRejection`，把请求来源与凭据校验收进 WebServer。路由改为显式 `auth: 'required'`，匿名请求在进入 handler 前就被 WebServer 拒绝，不再手写 trust fence。
+- **其他兼容核对**：按 0.3.0-rc.2 的升级指南核对了 session/persistence、LLM adapter、tool guard、workspace 与客户端 slot 接口，无需数据迁移；现有 `state.json`、导入会话和工作区保持兼容。
+- **测试**：新增 `test/dsh-compat.test.mjs`，覆盖 `ctx.agents.create` 建种子会话、`flush` 先于 `dispose`、路由 `auth: 'required'` 以及不再依赖旧 `connection.requestRejection`。
+
 ## 0.6.1 — 2026-11-18
 
 0.6.0 的正确性、兼容性与风控加固。

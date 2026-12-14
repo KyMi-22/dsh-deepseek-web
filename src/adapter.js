@@ -397,7 +397,7 @@ export function isHarnessInjection(text) {
  * Whether one text is the host's projected file handle rather than a human
  * caption.
  *
- * DSH 0.2.x projects every `FileBlock` into deterministic text before an
+ * DSH projects every `FileBlock` into deterministic text before an
  * adapter is called. The text contains the local read-only path, so it must
  * never be forwarded to the web product. It can still identify the original
  * message, whose raw log entry carries the attachment reference.

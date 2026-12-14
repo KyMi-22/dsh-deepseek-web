@@ -933,18 +933,18 @@ export async function attachSessions(workspace, sessionIds, warn) {
 /**
  * Create one seeded session for an imported conversation and release it.
  *
- * `agentLoop.createAgent` is the only creation path that attaches the session-log
- * writer, so it is what makes the imported transcript durable — but "durable" is
- * buffered. Disposing straight away can release the session before its log has
- * reached storage, and the sidebar renders a row from the session query index,
- * which only sees persisted sessions. That is the difference between "the
- * conversation is there after a reload" and "it is there immediately": the
+ * `ctx.agents.create` is the supported creation path (the old
+ * `agentLoop.createAgent` was removed in DSH 0.2.3-alpha.4): it attaches the
+ * session-log writer and makes the imported transcript durable — but "durable"
+ * is buffered. Disposing straight away can release the session before its log
+ * has reached storage, and the sidebar renders a row from the session query
+ * index, which only sees persisted sessions. That is the difference between
+ * "the conversation is there after a reload" and "it is there immediately": the
  * explicit `sessions.flush` below forces the log out while the session is still
  * live, so the index picks it up in the same pass.
  *
  * @param {object} options
  * @param {any} options.ctx - the plugin context that owns the lifecycle.
- * @param {any} options.agentLoop
  * @param {string} options.sessionId
  * @param {string} options.cwd
  * @param {Array<object>} options.seed
@@ -954,14 +954,15 @@ export async function attachSessions(workspace, sessionIds, warn) {
  * @returns {Promise<{ ok: boolean, error: string | null }>}
  */
 export async function createSeededSession(options) {
-  const { ctx, agentLoop, sessionId, cwd, seed, provider, model, warn } = options;
-  if (agentLoop?.createAgent === undefined) {
-    const error = 'no agentLoop in this composition';
+  const { ctx, sessionId, cwd, seed, provider, model, warn } = options;
+  const agents = ctx.get('agents');
+  if (typeof agents?.create !== 'function') {
+    const error = 'no agents registry in this composition';
     warn(`deepseek-web: ${error}; cannot import conversations`);
     return { ok: false, error };
   }
   try {
-    const handle = await agentLoop.createAgent(ctx, {
+    const handle = await agents.create({
       sessionId,
       meta: { cwd },
       seed,

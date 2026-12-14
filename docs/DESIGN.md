@@ -59,7 +59,7 @@ turn/start → step/start → user/message → request/header → request/contex
 
 ## 导入的会话为什么能立刻看见
 
-`agentLoop.createAgent` 是唯一会挂上会话日志写入器的创建路径，但写入带缓冲。创建完立刻 `dispose()`，可能在日志落盘前就释放了会话——而侧边栏渲染一行靠的是会话查询索引，它只看得见已持久化的会话。
+DSH 0.2.3-alpha.4 起，`ctx.agents.create` 是唯一公开的 Agent 创建入口，也是会挂上会话日志写入器的路径；写入带缓冲。创建完立刻 `dispose()`，可能在日志落盘前就释放了会话——而侧边栏渲染一行靠的是会话查询索引，它只看得见已持久化的会话。
 
 所以创建之后、释放之前，插件会显式 `ctx.sessions.flush(session)` 把日志推下去。会话必须是 live 的才拿得到对象，dispose 之后就只剩缓冲里的写入。
 
@@ -85,7 +85,7 @@ turn/start → step/start → user/message → request/header → request/contex
 
 **写入口**：`sessionPersistence.open(id, 'write')` 返回的 `SessionHandle` 是唯一写门：`read` 全量事件、`append` 一段连续 seq、`flush` 落盘、`close` 释放。第一条事件的 `seq` 必须等于日志的 next-seq，跳号会被拒，所以从 `max(已有 seq) + 1` 开始。
 
-**打开着的会话不能追加，这是硬限制**：写句柄被 live 会话占着只是表层。更关键的是 live agent 在挂载时把 turn 边界缓存进自己的 `phase`（`sessionProjections.stateOf(session, 'turnBoundary').lastTurn`），之后只随自己的 `turn/start` 前进。外部往日志里追加 turn 6–11 后，它的下一次 `turn/start` 仍然是 6——实测 turn 6 落在 turn 11 之后，inbox 的 `agent/inbox/spliced` 与运行时上下文也插进了同一段日志。这不是显示问题，是把正在使用的会话写坏。缩短轮询间隔解决不了，只能等会话关闭。
+**打开着的会话不能追加，这是硬限制**：写句柄被 live 会话占着只是表层。更关键的是 live agent 在挂载时把 turn 边界缓存进自己的 `phase`（DSH 0.3 里对应 `ctx.agents.turnBoundaryOf(session).lastTurn`），之后只随自己的 `turn/start` 前进。外部往日志里追加 turn 6–11 后，它的下一次 `turn/start` 仍然是 6——实测 turn 6 落在 turn 11 之后，inbox 的 `agent/inbox/spliced` 与运行时上下文也插进了同一段日志。这不是显示问题，是把正在使用的会话写坏。缩短轮询间隔解决不了，只能等会话关闭。
 
 所以追加的时机是 **`agent/disposed`**：agent 已退出、写句柄已释放，下一次打开时 agent 从追加后的日志重新计算 turn 边界。事件在 session 解绑之前发出，所以延迟 250ms 再抢写锁；仍被占着就留给 5 分钟全局同步。打开期间的网页端新轮次，要等用户离开会话再回来才出现。
 
@@ -173,14 +173,14 @@ ctx.on('session/event', (session, event) => {
 
 文档走同一条链路，差别只有三处：字节来自 `readFileStream`（逐块拼接，20 MB 上限）、媒体类型由扩展名推断（`mediaTypeForName`）、上传头部的 `x-model-type` 用 `file`（图片用 `vision`）。`FileBlock` 的引用只有 `{attachmentId, name}`，没有媒体类型——这是附件存储「文件原样、类型无关」的设计，所以类型在适配器侧补。
 
-**DSH 0.2.x 的 file-handle 投影**：宿主在把请求交给 adapter 之前，会把每个 `FileBlock` 替换成一段文本句柄，其中包含本地只读路径、文件名、大小和 sha256。adapter 因此看不到 `FileBlock`，直接转发 prompt 会把本地路径发给网页端。现在的路径是：
+**DSH 的 file-handle 投影**：宿主在把请求交给 adapter 之前，会把每个 `FileBlock` 替换成一段文本句柄，其中包含本地只读路径、文件名、大小和 sha256。adapter 因此看不到 `FileBlock`，直接转发 prompt 会把本地路径发给网页端。现在的路径是：
 
 1. `hasProjectedFileHandle` 识别两种句柄形式（有可读路径 / “cannot access a readable path”）；
 2. 从活会话的 `sessions.get(id).deriveMessages()` 取回**投影前**的原始消息；
 3. `projectUserMessage` 只保留用户文字和 FileBlock 引用，丢掉句柄文本；
 4. 只上传**最新一条**人类消息的附件；恢复失败时返回 `FILE_RECOVERY`，不发送任何内容。
 
-这依赖宿主 `deriveMessages()` 仍返回原始 block（0.2.2-rc.3 已验证）；若未来宿主改变契约，插件会 fail closed，而不会静默泄露路径。快捷侧问面板的附件走浏览器原始字节上传，不经过这条路径。
+这依赖宿主 `deriveMessages()` 仍返回原始 block（0.2.2-rc.3 与 0.3.0-rc.2 已验证）；若未来宿主改变契约，插件会 fail closed，而不会静默泄露路径。快捷侧问面板的附件走浏览器原始字节上传，不经过这条路径。
 
 **解析结果 `FAILED` 自动重试一次**：解析跑在网页端的异步队列里，偶发的 `FAILED` 不代表文件本身有问题（实测 PNG/WebP/GIF 与 18.9 MiB 大图都能通过）。`uploadFile` 捕获 `PARSE_FAILED` 后重新解 PoW、重新上传、再等一次解析；第二次仍失败才抛错，并带上文件名、媒体类型、字节数与原始状态/审核结果。错误码从 `BIZ` 独立为 `PARSE_FAILED`，重试只针对这一类，业务拒绝（`BIZ`）不重试。
 
