@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.3 — 2026-12-25
+
+DSH 0.3.0-rc.5 与网页端 2.10.2 兼容性维护。
+
+- **运行要求**：`engines.dsh` 从 `^0.3.0-rc.2` 提升到 `^0.3.0-rc.5`。0.3.0-rc.5 安装包随附的升级指南仍只列到 rc.2，rc.3–rc.5 没有新增条目；实机加载与运行保持正常。
+- **网页端形态更新**：用登录态浏览器核对了网页端 2.10.2（commit `9740c4b5`）的主包与真实请求，`x-client-version` 更新为 `2.10.2`，User-Agent 和 `sec-ch-ua` 更新为 Chrome 158 系列。bundle id、平台、时区 offset、device id 等既有请求头保持不变。
+- **协议核对**：`chat/completion`、`chat_session/fetch_page`、`chat/history_messages`、`file/upload_file`、`chat/create_pow_challenge` 的请求/响应形状与 SSE 增量格式仍兼容。网页端当前启用的模型仍是 `default`（快速模式）；目录里的 `expert` / `vision` 在当前账号下处于 disabled。
+- **验证**：离线套件全过；另用现有凭证实测 `currentUser`、`chatStatus`、会话列表、历史消息、PoW 求解，以及一次新建会话 → 非思考 completion → 删除临时会话的完整链路，均通过且未留下测试对话。
+
 ## 0.6.2 — 2026-12-14
 
 DSH 0.3.0-rc.2 兼容性小更新。

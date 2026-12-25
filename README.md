@@ -23,7 +23,7 @@
 
 ## 安装
 
-本版本需要 **DSH 0.3.0-rc.2 或更高的 0.3.x**（`engines.dsh: ^0.3.0-rc.2`）。装完都要**重启 DSH**。重启后「设置 → 插件」里应该能看到 `dsh-deepseek-web` 和它的图标。
+本版本需要 **DSH 0.3.0-rc.5 或更高的 0.3.x**（`engines.dsh: ^0.3.0-rc.5`）。装完都要**重启 DSH**。重启后「设置 → 插件」里应该能看到 `dsh-deepseek-web` 和它的图标。
 
 > 装好 0.5.0 之后，以后升级不必再手动装包：设置页的「更新」一节能直接检查并安装新版本。
 
@@ -52,7 +52,7 @@
 3. 在「包名或地址」里填 tgz 的**完整路径**，例如：
 
    ```
-   C:\Users\你\Downloads\dsh-deepseek-web-0.6.2.tgz
+   C:\Users\你\Downloads\dsh-deepseek-web-0.6.3.tgz
    ```
 
 4. 点 **安装**，之后同样重启 DSH

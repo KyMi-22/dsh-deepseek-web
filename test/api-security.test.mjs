@@ -47,13 +47,15 @@ const DEVICE = '11111111-1111-4111-8111-111111111111';
   const apiCall = calls.find((call) => call.url.includes('fetch_page'));
   assert.equal(calls.filter((call) => call.url.includes('hif-leim')).length, 1, 'HIF leim is fetched once and cached');
   assert.equal(calls.filter((call) => call.url.includes('hif-dliq')).length, 1, 'HIF dliq is fetched once and cached');
-  assert.equal(apiCall.headers['x-client-version'], '2.8.0', 'the current web client version is advertised');
+  assert.equal(apiCall.headers['x-client-version'], '2.10.2', 'the current web client version is advertised');
   assert.equal(apiCall.headers['x-client-bundle-id'], 'com.deepseek.chat');
   assert.equal(apiCall.headers['x-client-locale'], 'zh_CN', 'the configured locale is normalized for the web client');
   assert.equal(apiCall.headers['x-device-id'], DEVICE);
   assert.equal(apiCall.headers['x-hif-leim'], 'leim-token');
   assert.equal(apiCall.headers['x-hif-dliq'], 'dliq-token');
   assert.ok(String(apiCall.headers['User-Agent']).includes('Chrome/'), 'a browser User-Agent is sent');
+  assert.ok(String(apiCall.headers['User-Agent']).includes('Chrome/158'), 'the User-Agent follows the current web client');
+  assert.ok(String(apiCall.headers['sec-ch-ua']).includes('v="158"'), 'the client hints follow the User-Agent major version');
   assert.equal(
     apiCall.headers['x-client-timezone-offset'],
     String(-new Date().getTimezoneOffset() * 60),

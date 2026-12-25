@@ -19,7 +19,7 @@ const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'ut
 
 // ── the manifest accepts the runtime this code was migrated to ─────────────
 {
-  assert.equal(manifest.engines?.dsh, '^0.3.0-rc.2', 'engines.dsh targets DSH 0.3.0-rc.2 and later 0.3.x');
+  assert.equal(manifest.engines?.dsh, '^0.3.0-rc.5', 'engines.dsh targets DSH 0.3.0-rc.5 and later 0.3.x');
   assert.equal(manifest.peerDependencies?.react, '^19.3.1', 'the client bundle compiles against React 19');
 }
 

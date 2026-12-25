@@ -40,9 +40,9 @@ const UPLOAD_PATH = '/api/v0/file/upload_file';
  * `locale` and `deviceModel` are configurable; the version/bundle/UA constants
  * follow the supported web client.
  */
-const CLIENT_VERSION = '2.8.0';
+const CLIENT_VERSION = '2.10.2';
 const CLIENT_BUNDLE_ID = 'com.deepseek.chat';
-const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
 /** Small, jittered gap between ordinary API calls. */
 const MIN_REQUEST_GAP_MS = 320;
 /** HIF tokens are short-lived; never trust one longer than this. */
@@ -287,7 +287,7 @@ export class DeepSeekWebApi {
       Accept: 'application/json',
       'User-Agent': this.userAgent,
       'Accept-Language': `${this.locale.replace('_', '-')},${this.locale.startsWith('zh') ? 'zh;q=0.9,en;q=0.8' : 'en;q=0.9,zh;q=0.8'}`,
-      'sec-ch-ua': '"Chromium";v="140", "Not=A?Brand";v="24", "Google Chrome";v="140"',
+      'sec-ch-ua': '"Chromium";v="158", "Not.A/Brand";v="24", "Google Chrome";v="158"',
       'sec-ch-ua-mobile': '?0',
       'sec-ch-ua-platform': '"Windows"',
       'x-client-bundle-id': CLIENT_BUNDLE_ID,

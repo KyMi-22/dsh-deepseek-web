@@ -194,7 +194,7 @@ ctx.on('session/event', (session, event) => {
 
 ## 网页端风控兼容
 
-网页产品在 2.8.0 客户端里增加了几个非常规信号：
+网页产品从 2.8.0 客户端起增加了几个非常规信号（2026-12-25 对照 2.10.2 主包与登录后的实网请求核对）：
 
 - `x-client-version` / `x-client-bundle-id`：旧版本号（`20241120`、`com.deepseek.chat-web-prod`）会被当作异常客户端；现在跟当前 web 客户端一致。
 - `x-device-id` 要求 UUID v4，`x-device-model` 随请求发送；旧的 `dsh-web-*` id 会在 `state.json` 载入时迁移。
@@ -202,6 +202,8 @@ ctx.on('session/event', (session, event) => {
 - 请求节流：普通请求之间加约 320ms + 随机抖动；`x-fetch-after-sec` / `Retry-After` 会推迟下一次请求，超过 10 秒的暂停转成 `RATE_LIMITED`，不静默挂住调用方。
 - WAF/captcha：`x-amzn-waf-action: captcha|challenge` 或 `cf-mitigated: challenge` 映射为 `CHALLENGE_REQUIRED`，不自动绕过，提示用户在浏览器完成验证。
 - 账号状态：设置页的「检测当前凭证」会额外读一次 `/api/v0/chat/status`，把禁言/受限状态显示出来。
+
+截至 2.10.2，网页端仍以 `model_type: "default"` 承载默认对话；`expert`（专家模式）和 `vision`（识图模式）出现在模型目录里，但当前账号 `enabled: false`、`switchable: false`。插件的四条模型路由继续用 `model_type: "default"` 加 `thinking_enabled` / `search_enabled` 表达。`chat/completion`、`chat_session/fetch_page`、`chat/history_messages`、`file/upload_file` 与 `chat/create_pow_challenge` 的请求/响应形状未变，SSE 仍以 JSON-Patch 增量传递正文。
 
 这些措施只降低误判概率，不改变“非官方接口自动化”的本质。接口、PoW、风控规则都可能变化；账号可能被限流/验证/限制。插件不承诺账号安全，用户应遵守服务条款，避免批量/高频调用。
 
