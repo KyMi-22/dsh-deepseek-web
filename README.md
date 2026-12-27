@@ -205,7 +205,7 @@ npm run check         # 语法检查
 npm run release:pack  # 在 dist/ 生成 tgz 与 .sha256
 ```
 
-推送与 `package.json` 版本一致的 `v<version>` tag 后，GitHub Actions 会运行检查与测试、打包并发布 Release。
+推送与 `package.json` 版本一致的 `v<version>` tag 后，GitHub Actions 会运行检查与测试、打包并发布 Release。也可以在 Actions 中手动运行 Release 工作流并填写已有 tag，重建该版本的发布资产。
 
 ## 相关文档
 
