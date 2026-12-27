@@ -476,7 +476,7 @@ export async function apply(ctx, config = {}) {
       return;
     }
     try {
-      await rm(sessionDirFor(known.dshSessionId, directory), { recursive: true, force: true });
+      await rm(sessionDirFor(known.dshSessionId, known.cwd ?? directory), { recursive: true, force: true });
     } catch (error) {
       store.state.lastSyncError = `corrupt session log; remove failed: ${String(error?.message ?? error)}`;
       warn(`deepseek-web: could not remove the corrupt session ${known.dshSessionId}: ${String(error)}`);
@@ -732,7 +732,7 @@ export async function apply(ctx, config = {}) {
       // Services are resolved per pass, not at mount time: the workspace
       // registry and the agent loop may be loaded after this plugin.
       const provisioned = await ensureWorkspace(
-        { workspaceRegistry: workspaceRegistry() },
+        { workspaceRegistry: workspaceRegistry(), workspaceId: store.state.workspaceId },
         directory,
         warn,
       );
@@ -745,12 +745,10 @@ export async function apply(ctx, config = {}) {
           void store.flush();
         }
       }
-      // A session joins a workspace only when its stored `cwd` equals the
-      // workspace's canonical path character for character — `attachSession`
-      // rejects any difference and silently leaves the session ungrouped. The
-      // workspace entity owns that canonical string, so it is the authority for
-      // everything this pass creates.
-      const sessionCwd = provisioned.workspace?.path ?? directory;
+      // DSH 0.4 stores a workspace's directories in its default environment and
+      // no longer exposes Workspace.path. The environment's main directory is
+      // the canonical path for new sessions; membership itself is by session id.
+      const sessionCwd = provisioned.directory ?? directory;
       report.sessionCwd = sessionCwd;
       await checkpoint();
       let importedNow = 0;
@@ -818,6 +816,7 @@ export async function apply(ctx, config = {}) {
             dshSessionId,
             updatedAt: summary.updatedAt,
             messageCount: importable.length,
+            cwd: sessionCwd,
           });
           store.setBinding(dshSessionId, {
             chatSessionId: summary.id,
@@ -1173,7 +1172,8 @@ export async function apply(ctx, config = {}) {
                 windowStart: resolveSyncWindowStart(syncWindow),
                 capabilities: {
                   workspace: workspaceRegistry() !== undefined,
-                  agents: typeof ctx.get('agents')?.create === 'function',
+                  agents: typeof ctx.get('agents')?.createFromData === 'function'
+                    && typeof ctx.get('sessionData')?.create === 'function',
                   agentLoop: agentLoop() !== undefined,
                   webServer: true,
                 },

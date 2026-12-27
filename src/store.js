@@ -96,6 +96,7 @@ export function sessionDirFor(sessionId, cwd) {
  * @property {string} dshSessionId
  * @property {number} updatedAt
  * @property {number} messageCount
+ * @property {string} [cwd] - physical directory the imported session was created in
  */
 
 /**
@@ -231,10 +232,9 @@ export async function saveState(state) {
 /**
  * Ensure the directory that backs the conversations workspace exists.
  *
- * Returns the CANONICAL path: a workspace registers its own canonical
- * (`realpath`) spelling and matches sessions by comparing their stored `cwd`
- * against it, so sessions must be created with the same canonical string or they
- * silently fail to group.
+ * Returns the CANONICAL path: imported sessions are rooted here, and the store
+ * derives their on-disk directory from that exact `cwd` spelling. A mismatch
+ * would make cleanup and corrupt-log recovery look in the wrong place.
  */
 export async function ensureConversationDir() {
   const dir = conversationDir();

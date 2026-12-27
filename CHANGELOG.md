@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.4 — 2026-12-27
+
+DSH 0.4.0-rc.1 兼容性维护。
+
+- **运行要求**：`engines.dsh` 从 `^0.3.0-rc.5` 提升到 `^0.4.0-rc.1`。0.4.0-rc.1 安装包没有 `v0.4.0-rc.1` 指南条目；按 `v0.4.0-alpha.1`、`v0.4.0-alpha.2`、`v0.4.0-alpha.3` 以及插件仍未迁移完的 `v0.3.0-rc.4/agent-factory-start` 逐项核对。
+- **导入种子会话**：0.4 的 `ctx.agents.create` 只接受空会话，传入 `seed` 会以 `AGENT_INVALID_OPTIONS` 拒绝。`createSeededSession` 改为先用 `ctx.sessionData.create(sessionId, { cwd }, { seed })` 生成可写种子数据，再交给 `ctx.agents.createFromData(data, { agentOptions })` 启动；数据所有权在调用时转交，失败后不再重复 `close`。保留 live 会话上的 `sessions.flush` 后 `dispose()` 的时序。
+- **工作区环境**：0.4 移除了 `Workspace.path`，目录由默认环境提供。工作区目录改读 `registry.environments.mainDirectory(workspace.defaultEnvironmentId)`；同步时优先按插件保存的 `workspaceId` 复用工作区，用户改过工作区标题或文件夹后不会再创建第二个「对话」分组。
+- **工作区成员与撤销**：0.4 的成员关系是显式会话 id，不再比对 `cwd`。撤销导入时合并 `workspace.sessionIds` 与原有的按目录查询，确保改过工作区文件夹后本地会话仍会被归档；导入账本新增可选 `cwd`，删除与损坏日志修复按导入时的物理目录定位会话文件，旧账本继续回退到插件目录。
+- **其他接口核对**：`/status` 的 `capabilities.agents` 改为同时检查 `agents.createFromData` 和 `sessionData.create`；会话持久化、附件读取、工具拦截、LLM 注册、WebServer 的 `auth: 'required'`、设置页与快捷侧问的客户端槽位在 0.4 中仍兼容，客户端源码无需改动。
+- **测试与实机验证**：离线套件新增并覆盖 `sessionData.create → agents.createFromData → flush → dispose`、启动失败后的数据所有权、缺失服务、默认环境主目录、按保存的 id 复用工作区、撤销时的显式成员与记录目录。`npm run check`、`npm test` 全过；在运行的 DSH 0.4.0-rc.1 中插件条目已激活，设置页、快捷侧问标签与会话头部按钮槽位均处于 active；插件生成的 16 条种子事件通过安装版 `checkSessionLog` / `validateSessionLog`（会话格式 v4）校验。
+
 ## 0.6.3 — 2026-12-25
 
 DSH 0.3.0-rc.5 与网页端 2.10.2 兼容性维护。

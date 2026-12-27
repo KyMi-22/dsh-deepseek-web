@@ -4,7 +4,7 @@
 
 > 本项目是社区插件，并非 DeepSeek 官方组件。插件调用网页端的非公开接口，使用前请阅读[安全与隐私](#安全与隐私)。
 
-**兼容性**：DSH `^0.3.0-rc.5`（Desktop 和 Web）。版本变更见 [CHANGELOG.md](CHANGELOG.md)。
+**兼容性**：DSH `^0.4.0-rc.1`（Desktop 和 Web）。版本变更见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 功能
 
@@ -30,7 +30,7 @@ DSH 自带「设置 → 通用设置 → 数据管理 → 导入 DeepSeek 会话
 
 ## 安装
 
-需要 DSH 0.3.0-rc.5 或更高的 0.3.x。安装后重启 DSH，并在「设置 → 插件」中确认 `dsh-deepseek-web` 已启用。
+需要 DSH 0.4.0-rc.1 或更高的 0.4.x。安装后重启 DSH，并在「设置 → 插件」中确认 `dsh-deepseek-web` 已启用。
 
 ### 在 DSH 中安装
 

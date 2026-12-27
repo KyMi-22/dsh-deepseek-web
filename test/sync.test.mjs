@@ -385,6 +385,58 @@ const DAY = 86_400_000;
     'a conversation the user started in DSH keeps its log',
   );
 
+  // 0.4 workspace membership is an explicit id list rather than a cwd lookup.
+  // Undo must include those members and remove an imported session from the
+  // directory recorded when it was created, even after the workspace moved.
+  {
+    const movedDir = path.join(home, 'moved-conversations');
+    fs.mkdirSync(movedDir, { recursive: true });
+    const movedSlug = `--${movedDir.replace(/[:\\/]+/g, '-').replace(/^-+|-+$/g, '')}--`;
+    const movedImportId = 'sess-imported-moved';
+    const movedImportDir = path.join(home, 'sessions', movedSlug, movedImportId);
+    fs.mkdirSync(movedImportDir, { recursive: true });
+    fs.writeFileSync(path.join(movedImportDir, 'session.v4.jsonl.zstd'), 'imported');
+
+    const localElsewhereId = 'sess-local-in-edited-folder';
+    const membershipOrder = [];
+    const membershipRegistry = {
+      get(id) {
+        assert.equal(id, 'ws-members');
+        return { sessionIds: [movedImportId, localElsewhereId] };
+      },
+      async archiveSession(id) {
+        membershipOrder.push(`archive:${id}`);
+      },
+      async delete(id) {
+        membershipOrder.push(`delete:${id}`);
+      },
+    };
+    const membershipReport = await undoImports({
+      imported: {
+        'web-moved': { dshSessionId: movedImportId, cwd: movedDir },
+      },
+      workspaceId: 'ws-members',
+      directory,
+      registry: membershipRegistry,
+      query: { async filterSessions() { return []; } },
+      bindings: {
+        [movedImportId]: { chatSessionId: 'web-moved', parentMessageId: 2, seeded: true, origin: 'imported' },
+      },
+      warn: () => {},
+    });
+
+    assert.equal(membershipReport.archivedSessions, 2, 'workspace members are archived even outside the old directory');
+    assert.equal(membershipReport.archivedLocal, 1, 'the local conversation from the edited folder is counted as local');
+    assert.equal(membershipReport.removedSessions, 1, 'only the imported session file is removed');
+    assert.equal(membershipReport.workspaceDeleted, true);
+    assert.equal(fs.existsSync(movedImportDir), false, 'the recorded creation directory is used for cleanup');
+    assert.deepEqual(
+      membershipOrder,
+      [`archive:${movedImportId}`, `archive:${localElsewhereId}`, 'delete:ws-members'],
+      'all members are archived before the workspace is deleted',
+    );
+  }
+
   // Undo with no workspace id must still archive and remove sessions.
   fs.mkdirSync(path.join(sessionsRoot, 'sess-three'), { recursive: true });
   const again = await undoImports({

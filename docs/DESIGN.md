@@ -39,7 +39,7 @@ DSH 会话 ──► deepseek-web provider ──► chat.deepseek.com
 
 侧边栏的 `sidebar.workspaces` 是单例槽位，带 `shadows-shipped-ui` 标记——往里注册会顶掉官方整个会话浏览区。DSH 自己的模型就是「工作区 → 会话」，所以一个名为「对话」的独立工作区既能拿到原生分组、折叠、搜索，又完全不碰官方 UI。
 
-坑：**创建工作区不会自动收养目录里已有的会话**。成员关系是工作区上的显式记录，还要按会话存档的 `cwd` 校验。所以每轮同步都会把已导入的会话 `attachSession` 一遍（幂等），否则工作区是空的。
+坑：**创建工作区不会自动收养目录里已有的会话**。成员关系始终是工作区上的显式记录；DSH 0.4 起改为按会话 id 记录，不再按存档的 `cwd` 校验，并且工作区的目录移到了默认环境里（`Workspace.path` 已移除，读取用 `environments.mainDirectory(workspace.defaultEnvironmentId)`）。所以每轮同步仍会把已导入的会话 `attachSession` 一遍（幂等），否则工作区是空的；查找时优先用插件保存的 `workspaceId`，即使用户改过工作区文件夹或标题，也不会另建一个同名分组。
 
 ## 导入的会话必须「看起来像真会话」
 
@@ -59,7 +59,7 @@ turn/start → step/start → user/message → request/header → request/contex
 
 ## 导入的会话为什么能立刻看见
 
-DSH 0.2.3-alpha.4 起，`ctx.agents.create` 是唯一公开的 Agent 创建入口，也是会挂上会话日志写入器的路径；写入带缓冲。创建完立刻 `dispose()`，可能在日志落盘前就释放了会话——而侧边栏渲染一行靠的是会话查询索引，它只看得见已持久化的会话。
+DSH 0.4 起，导入历史不能再走 `ctx.agents.create`：那个入口只接受空会话，带 `seed` 会以 `AGENT_INVALID_OPTIONS` 拒绝。正确顺序是先用 `ctx.sessionData.create(sessionId, meta, { seed })` 生成可写的种子数据，再把它交给 `ctx.agents.createFromData(data, { agentOptions })` 启动 Agent，由后者挂上会话日志写入器。数据的写句柄在调用 `createFromData` 时转交；即使启动失败也由注册表和工厂清理，插件不能再自行 `close`。写入仍是带缓冲的：创建完立刻 `dispose()`，可能在日志落盘前就释放了会话——而侧边栏渲染一行靠的是会话查询索引，它只看得见已持久化的会话。
 
 所以创建之后、释放之前，插件会显式 `ctx.sessions.flush(session)` 把日志推下去。会话必须是 live 的才拿得到对象，dispose 之后就只剩缓冲里的写入。
 
@@ -69,7 +69,7 @@ DSH 0.2.3-alpha.4 起，`ctx.agents.create` 是唯一公开的 Agent 创建入�
 
 归档是唯一能让运行时停止列出会话的受支持方式，而它要读会话存档的 header；文件一旦删掉这个调用就失败了。所以顺序只能是：先归档（文件还在），再删文件。
 
-**按目录找，不只按账本找**。账本只跟踪"从网页拉过来的"对话。在 DSH 里新建、用网页版模型的对话也住在这个目录下，但账本里没有；只按账本撤销，它的 `cwd` 会指向已注销的目录，掉进「未分组」。所以撤销时用 `sessionQuery.filterSessions({kind:'cwd'})` 扫整个目录。
+**按工作区成员和目录一起找，不只按账本找**。账本只跟踪"从网页拉过来的"对话。在 DSH 里新建、用网页版模型的对话没有导入记录；只按账本撤销，它会掉进「未分组」。DSH 0.4 的成员关系是显式会话 id，所以撤销时先并入 `workspace.sessionIds`，再用 `sessionQuery.filterSessions({kind:'cwd'})` 扫描插件目录兜底。这样即使用户把工作区文件夹改到别处，本地会话也会被归档。账本还会记录每条导入创建时的物理 `cwd`，删除会话文件按该目录进行，不依赖工作区当前的主目录。
 
 **来源用不可变字段记**。`bindings` 里有 `origin`（`imported` / `local`），写入后不改。不能用 `seeded` 判断来源——它在首轮回答完成后会被改成 `true`，含义是"已经聊过了"。
 
@@ -85,7 +85,7 @@ DSH 0.2.3-alpha.4 起，`ctx.agents.create` 是唯一公开的 Agent 创建入�
 
 **写入口**：`sessionPersistence.open(id, 'write')` 返回的 `SessionHandle` 是唯一写门：`read` 全量事件、`append` 一段连续 seq、`flush` 落盘、`close` 释放。第一条事件的 `seq` 必须等于日志的 next-seq，跳号会被拒，所以从 `max(已有 seq) + 1` 开始。
 
-**打开着的会话不能追加，这是硬限制**：写句柄被 live 会话占着只是表层。更关键的是 live agent 在挂载时把 turn 边界缓存进自己的 `phase`（DSH 0.3 里对应 `ctx.agents.turnBoundaryOf(session).lastTurn`），之后只随自己的 `turn/start` 前进。外部往日志里追加 turn 6–11 后，它的下一次 `turn/start` 仍然是 6——实测 turn 6 落在 turn 11 之后，inbox 的 `agent/inbox/spliced` 与运行时上下文也插进了同一段日志。这不是显示问题，是把正在使用的会话写坏。缩短轮询间隔解决不了，只能等会话关闭。
+**打开着的会话不能追加，这是硬限制**：写句柄被 live 会话占着只是表层。更关键的是 live agent 在挂载时缓存 turn 边界（当前 DSH 通过 `ctx.agents.turnBoundaryOf(session).lastTurn` 暴露），之后只随自己的 `turn/start` 前进。外部往日志里追加 turn 6–11 后，它的下一次 `turn/start` 仍然是 6——实测 turn 6 落在 turn 11 之后，inbox 的 `agent/inbox/spliced` 与运行时上下文也插进了同一段日志。这不是显示问题，是把正在使用的会话写坏。缩短轮询间隔解决不了，只能等会话关闭。
 
 所以追加的时机是 **`agent/disposed`**：agent 已退出、写句柄已释放，下一次打开时 agent 从追加后的日志重新计算 turn 边界。事件在 session 解绑之前发出，所以延迟 250ms 再抢写锁；仍被占着就留给 5 分钟全局同步。打开期间的网页端新轮次，要等用户离开会话再回来才出现。
 
@@ -180,7 +180,7 @@ ctx.on('session/event', (session, event) => {
 3. `projectUserMessage` 只保留用户文字和 FileBlock 引用，丢掉句柄文本；
 4. 只上传**最新一条**人类消息的附件；恢复失败时返回 `FILE_RECOVERY`，不发送任何内容。
 
-这依赖宿主 `deriveMessages()` 仍返回原始 block（0.2.2-rc.3 与 0.3.0-rc.2 已验证）；若未来宿主改变契约，插件会 fail closed，而不会静默泄露路径。快捷侧问面板的附件走浏览器原始字节上传，不经过这条路径。
+这依赖宿主 `deriveMessages()` 仍返回原始 block（0.4.0-rc.1 仍提供）；若未来宿主改变契约，插件会 fail closed，而不会静默泄露路径。快捷侧问面板的附件走浏览器原始字节上传，不经过这条路径。
 
 **解析结果 `FAILED` 自动重试一次**：解析跑在网页端的异步队列里，偶发的 `FAILED` 不代表文件本身有问题（实测 PNG/WebP/GIF 与 18.9 MiB 大图都能通过）。`uploadFile` 捕获 `PARSE_FAILED` 后重新解 PoW、重新上传、再等一次解析；第二次仍失败才抛错，并带上文件名、媒体类型、字节数与原始状态/审核结果。错误码从 `BIZ` 独立为 `PARSE_FAILED`，重试只针对这一类，业务拒绝（`BIZ`）不重试。
 

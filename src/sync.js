@@ -1,12 +1,13 @@
 /**
  * Conversation import and workspace provisioning.
  *
- * The sidebar groups sessions by workspace, and a workspace is a real directory,
- * so "a hidden 对话 group" is really "a workspace whose path is this plugin's
- * conversation directory". Imported web conversations become ordinary DSH
- * sessions whose `cwd` is that directory: they then appear under the workspace,
- * fold, search, and open exactly like a native session, and keep using the
- * `deepseek-web` provider because the agent is created with that route.
+ * The sidebar groups sessions by workspace. DSH 0.4 gives a workspace a default
+ * environment and accounts its sessions by id, so the plugin's "对话" group is
+ * linked explicitly instead of relying on a matching `cwd`. Imported web
+ * conversations become ordinary DSH sessions rooted in this plugin's canonical
+ * conversation directory: they appear under the workspace, fold, search, and
+ * open like native sessions, and keep using the `deepseek-web` provider because
+ * the agent is started with that route.
  *
  * A session is seeded with the web conversation's existing turns, so opening an
  * imported conversation shows its real history rather than an empty transcript.
@@ -835,17 +836,36 @@ export function lastMessageId(messages) {
 /**
  * Resolve (or create) the workspace that holds imported conversations.
  *
- * @param {{ workspaceRegistry: any }} services
+ * @param {{ workspaceRegistry: any, workspaceId?: string | null }} services
  * @param {string} directory
  * @param {(message: string) => void} warn
- * @returns {Promise<{ workspaceId: string | null, workspace: any, error: string | null }>}
+ * @returns {Promise<{
+ *   workspaceId: string | null,
+ *   workspace: any,
+ *   directory: string | null,
+ *   error: string | null,
+ * }>}
  */
 export async function ensureWorkspace(services, directory, warn) {
   const registry = services.workspaceRegistry;
   if (registry === undefined) {
     const error = 'no workspaceRegistry in this composition';
     warn(`deepseek-web: ${error}; conversations will not appear grouped`);
-    return { workspaceId: null, workspace: null, error };
+    return { workspaceId: null, workspace: null, directory: null, error };
+  }
+  // Prefer the workspace already recorded for this plugin. DSH 0.4 lets the
+  // user edit a workspace's folders, so a path lookup alone would miss it and
+  // create a second "对话" group under the plugin's original directory.
+  if (typeof services.workspaceId === 'string' && services.workspaceId !== ''
+    && typeof registry.get === 'function') {
+    try {
+      const tracked = registry.get(services.workspaceId);
+      if (tracked !== undefined && tracked !== null) {
+        return describeWorkspace(registry, tracked, warn);
+      }
+    } catch (error) {
+      warn(`deepseek-web: workspace lookup by id failed: ${String(error)}`);
+    }
   }
   // Resolve by path first: `list()` validates every session of every workspace,
   // so one unreadable session would abort the whole pass and stop the workspace
@@ -854,7 +874,7 @@ export async function ensureWorkspace(services, directory, warn) {
     if (typeof registry.resolveByPath === 'function') {
       const existing = await registry.resolveByPath(directory);
       if (existing !== undefined && existing !== null) {
-        return { workspaceId: String(existing.id), workspace: existing, error: null };
+        return describeWorkspace(registry, existing, warn);
       }
     }
   } catch (error) {
@@ -862,20 +882,67 @@ export async function ensureWorkspace(services, directory, warn) {
   }
   try {
     const created = await registry.create(directory, WORKSPACE_TITLE);
-    return { workspaceId: String(created.id), workspace: created, error: null };
+    return describeWorkspace(registry, created, warn);
   } catch (error) {
     // A concurrent create may have won the race; re-resolve once before giving up.
     try {
       const existing = await registry.resolveByPath?.(directory);
       if (existing !== undefined && existing !== null) {
-        return { workspaceId: String(existing.id), workspace: existing, error: null };
+        return describeWorkspace(registry, existing, warn);
       }
     } catch {
       /* fall through to the original error */
     }
     const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
     warn(`deepseek-web: could not provision the ${WORKSPACE_TITLE} workspace: ${detail}`);
-    return { workspaceId: null, error: detail };
+    return { workspaceId: null, workspace: null, directory: null, error: detail };
+  }
+}
+
+/**
+ * Read the physical main directory of a workspace's default environment.
+ *
+ * DSH 0.4 moved directories out of Workspace itself: a workspace owns an
+ * Environment and its first resource is the directory new sessions start in.
+ * Keeping the lookup here also gives the sync pass one canonical spelling for
+ * the session header, even when the workspace directory came through a symlink.
+ *
+ * @param {any} registry
+ * @param {any} workspace
+ * @returns {string}
+ */
+export function workspaceDirectory(registry, workspace) {
+  const environmentId = workspace?.defaultEnvironmentId;
+  if (typeof environmentId !== 'string' || environmentId === '') {
+    throw new Error('workspace has no default environment id');
+  }
+  const environments = registry?.environments;
+  if (typeof environments?.mainDirectory !== 'function') {
+    throw new Error('workspace registry has no environments service');
+  }
+  return String(environments.mainDirectory(environmentId));
+}
+
+/**
+ * Keep the workspace usable for grouping even if its environment cannot be read.
+ * The caller then falls back to the plugin's own directory for new sessions.
+ *
+ * @param {any} registry
+ * @param {any} workspace
+ * @param {(message: string) => void} warn
+ */
+function describeWorkspace(registry, workspace, warn) {
+  try {
+    return {
+      workspaceId: String(workspace.id),
+      workspace,
+      directory: workspaceDirectory(registry, workspace),
+      error: null,
+    };
+  } catch (error) {
+    const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+    warn(`deepseek-web: workspace ${String(workspace.id)} has no readable main directory: ${detail}`);
+    return { workspaceId: String(workspace.id), workspace, directory: null, error: detail };
   }
 }
 
@@ -933,15 +1000,19 @@ export async function attachSessions(workspace, sessionIds, warn) {
 /**
  * Create one seeded session for an imported conversation and release it.
  *
- * `ctx.agents.create` is the supported creation path (the old
- * `agentLoop.createAgent` was removed in DSH 0.2.3-alpha.4): it attaches the
- * session-log writer and makes the imported transcript durable — but "durable"
- * is buffered. Disposing straight away can release the session before its log
- * has reached storage, and the sidebar renders a row from the session query
- * index, which only sees persisted sessions. That is the difference between
- * "the conversation is there after a reload" and "it is there immediately": the
- * explicit `sessions.flush` below forces the log out while the session is still
- * live, so the index picks it up in the same pass.
+ * DSH 0.4 separates writable Session data from Agent startup: `agents.create`
+ * only starts an empty Session, while imported history must be built by
+ * `sessionData.create(sessionId, meta, { seed })` and handed to
+ * `agents.createFromData(data, { agentOptions })`. Data ownership transfers even
+ * when startup fails, so this function never closes the data after the handoff;
+ * the registry and factory perform cleanup.
+ *
+ * The overlay remains buffered. Disposing straight away can release the session
+ * before its log has reached storage, and the sidebar renders a row from the
+ * session query index, which only sees persisted sessions. That is the difference
+ * between "the conversation is there after a reload" and "it is there
+ * immediately": the explicit `sessions.flush` below forces the log out while the
+ * session is still live, so the index picks it up in the same pass.
  *
  * @param {object} options
  * @param {any} options.ctx - the plugin context that owns the lifecycle.
@@ -956,19 +1027,32 @@ export async function attachSessions(workspace, sessionIds, warn) {
 export async function createSeededSession(options) {
   const { ctx, sessionId, cwd, seed, provider, model, warn } = options;
   const agents = ctx.get('agents');
-  if (typeof agents?.create !== 'function') {
+  if (typeof agents?.createFromData !== 'function') {
     const error = 'no agents registry in this composition';
     warn(`deepseek-web: ${error}; cannot import conversations`);
     return { ok: false, error };
   }
+  const sessionData = ctx.get('sessionData');
+  if (typeof sessionData?.create !== 'function') {
+    const error = 'no sessionData service in this composition';
+    warn(`deepseek-web: ${error}; cannot import conversations`);
+    return { ok: false, error };
+  }
+  let handle;
   try {
-    const handle = await agents.create({
-      sessionId,
-      meta: { cwd },
-      seed,
+    const data = await sessionData.create(sessionId, { cwd }, { seed });
+    // From this call onward the registry/factory owns `data`, including when
+    // startup fails. Never close it here or cleanup runs twice.
+    handle = await agents.createFromData(data, {
       agentOptions: { provider, model },
     });
+  } catch (error) {
+    const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+    warn(`deepseek-web: could not create session ${sessionId}: ${detail}`);
+    return { ok: false, error: detail };
+  }
 
+  try {
     // Flush while the session is still live: `sessions.flush` needs the live
     // session object, and once disposed only the buffered write remains.
     const sessions = ctx.get('sessions');
@@ -991,7 +1075,12 @@ export async function createSeededSession(options) {
     return { ok: true, error: null };
   } catch (error) {
     const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-    warn(`deepseek-web: could not create session ${sessionId}: ${detail}`);
+    warn(`deepseek-web: could not flush seeded session ${sessionId}: ${detail}`);
+    try {
+      await handle.dispose();
+    } catch (disposeError) {
+      warn(`deepseek-web: disposing a seeded session failed: ${String(disposeError)}`);
+    }
     return { ok: false, error: detail };
   }
 }
@@ -1033,21 +1122,21 @@ function originOf(sessionId, bindings) {
  * this", and it reads each session's stored header to do so; once the files are
  * gone that call fails. So: archive while the files are still there.
  *
- * **Archive by directory, not just by ledger.** A conversation STARTED inside DSH
- * with the web model also lives under this plugin's directory, but it has no
- * import record — the ledger only tracks web conversations pulled in FROM the
- * web side. Undoing by ledger alone therefore leaves those sessions behind, and
- * because their `cwd` still points at the now-unregistered directory they land in
- * the ungrouped bucket. So every session found under the directory is archived;
- * only the ledger's own sessions have their files removed, since a conversation
- * the user started in DSH is still theirs.
+ * **Archive local conversations too, not just the ledger.** A conversation
+ * STARTED inside DSH with the web model has no import record — the ledger only
+ * tracks web conversations pulled in FROM the web side. On DSH 0.4 workspace
+ * membership is an explicit session-id record, so those sessions are collected
+ * from `workspace.sessionIds`; the directory query remains as a fallback for
+ * older registries and for ledger rows whose workspace id is missing. Only the
+ * ledger's own sessions have their files removed, since a conversation the user
+ * started in DSH is still theirs.
  *
  * Archived ids stay in the registry's archive set. That is harmless because every
  * imported conversation gets a freshly minted session id, so a later import can
  * never collide with an archived leftover.
  *
  * @param {{
- *   imported: Record<string, { dshSessionId: string }>,
+ *   imported: Record<string, { dshSessionId: string, cwd?: string }>,
  *   workspaceId: string | null,
  *   directory: string,
  *   registry: any,
@@ -1098,6 +1187,28 @@ export async function undoImports(options) {
   // Everything under the directory, ledger or not. A session started in DSH is
   // local to the user, so it is archived but its log is kept.
   const allSessionIds = new Set(ledgerSessionIds);
+  const importedById = new Map();
+  for (const entry of Object.values(imported)) {
+    const sessionId = entry?.dshSessionId;
+    if (typeof sessionId === 'string' && sessionId !== '') importedById.set(sessionId, entry);
+  }
+
+  // DSH 0.4 no longer derives workspace membership from cwd. Include the
+  // workspace's explicit members so local conversations started after the user
+  // edited its folders are still archived before the workspace is removed.
+  if (workspaceId !== null && workspaceId !== undefined && typeof registry?.get === 'function') {
+    try {
+      const workspace = registry.get(workspaceId);
+      if (workspace !== undefined && workspace !== null && Array.isArray(workspace.sessionIds)) {
+        for (const id of workspace.sessionIds) {
+          if (typeof id === 'string' && id !== '') allSessionIds.add(id);
+        }
+      }
+    } catch (error) {
+      warn(`deepseek-web: could not list sessions of workspace ${workspaceId}: ${String(error)}`);
+    }
+  }
+
   if (typeof query?.filterSessions === 'function') {
     try {
       const records = await query.filterSessions([{ kind: 'cwd', values: [directory] }]);
@@ -1161,7 +1272,9 @@ export async function undoImports(options) {
       continue;
     }
     try {
-      await rm(sessionDirFor(sessionId, directory), { recursive: true, force: true });
+      const recordedCwd = importedById.get(sessionId)?.cwd;
+      const sessionCwd = typeof recordedCwd === 'string' && recordedCwd !== '' ? recordedCwd : directory;
+      await rm(sessionDirFor(sessionId, sessionCwd), { recursive: true, force: true });
       report.removedSessions += 1;
     } catch (error) {
       report.failedSessions += 1;
